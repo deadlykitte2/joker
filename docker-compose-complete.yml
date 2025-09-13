@@ -1,0 +1,57 @@
+version: '3.8'
+
+services:
+  openvpn-server:
+    image: kylemanna/openvpn
+    container_name: openvpn-server
+    ports:
+      - "1194:1194/udp"
+    volumes:
+      - ./openvpn-certs:/etc/openvpn
+      - ./openvpn-server.conf:/etc/openvpn/openvpn.conf
+    cap_add:
+      - NET_ADMIN
+    restart: unless-stopped
+    environment:
+      - OVPN_SERVER=10.8.0.0/24
+    command: >
+      bash -c "
+        if [ ! -f /etc/openvpn/ca.crt ]; then
+          echo 'Generating certificates...'
+          ovpn_genconfig -u udp://YOUR_VPN_SERVER_IP -C 'AES-256-CBC' -a 'SHA1'
+          ovpn_initpki nopass
+          easyrsa build-client-full yourrouter nopass
+        fi
+        ovpn_run
+      "
+
+  nginx-proxy:
+    image: nginx:alpine
+    container_name: nginx-proxy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8280:8280"    # Winbox port
+      - "8340:8340"    # WebFig port
+      - "22112:22112"  # SSH port
+      - "9280:9280"    # API port
+      - "9281:9281"    # API-SSL port
+    volumes:
+      - ./nginx-complete.conf:/etc/nginx/nginx.conf
+      - ./clients:/usr/share/nginx/html/clients
+      - ./php-scripts:/usr/share/nginx/html
+    depends_on:
+      - openvpn-server
+    restart: unless-stopped
+
+  php-server:
+    image: php:8.1-fpm-alpine
+    container_name: php-server
+    volumes:
+      - ./php-scripts:/var/www/html
+      - ./clients:/var/www/html/clients
+    restart: unless-stopped
+
+networks:
+  default:
+    driver: bridge
